@@ -534,8 +534,11 @@ function renderStrip() {
   $('#photoStrip').replaceChildren(...editPhotos.map((p, i) => {
     const el = document.createElement('div');
     el.className = 'thumb';
-    el.innerHTML = `<img src="${p.url}" alt=""><button type="button" class="del" aria-label="Remove photo">×</button>`;
+    el.innerHTML = `<img src="${p.url}" alt="">
+      <button type="button" class="del" aria-label="Remove photo">×</button>
+      <button type="button" class="crop" aria-label="Crop photo ${i + 1}">✂</button>`;
     el.querySelector('img').onclick = () => openViewer(editPhotos.map(x => x.full));
+    el.querySelector('.crop').onclick = () => openCrop(p);
     el.querySelector('.del').onclick = () => {
       URL.revokeObjectURL(p.url);
       editPhotos.splice(i, 1);
@@ -632,7 +635,7 @@ if (navigator.clipboard?.read) {
 }
 
 document.addEventListener('paste', e => {
-  if (!$('#editor').open) return;
+  if (!$('#editor').open || cropper.open) return;
   const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
   if (file) { e.preventDefault(); usePhoto(file); }
 });
@@ -690,6 +693,135 @@ $('#editor').onclose = clearStrip;
 const keepEdits = () => editorDirty() && !confirm('Discard your changes?');
 $('#cancelBtn').onclick = () => { if (!keepEdits()) $('#editor').close(); };
 $('#editor').oncancel = e => { if (keepEdits()) e.preventDefault(); };
+
+// ---------- Crop ----------
+const cropper = $('#cropper'), cropArea = $('#cropArea'), cropCanvas = $('#cropCanvas');
+const fullCrop = { x: 0, y: 0, w: 1, h: 1 };
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+let crop = null;
+let cropDrag = null;
+
+function drawCropBox(box) {
+  crop.box = box;
+  const { x, y, w, h } = box;
+  Object.assign($('#cropBox').style, {
+    left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%`,
+  });
+}
+
+async function openCrop(photo) {
+  try {
+    const bitmap = await createImageBitmap(photo.full, { imageOrientation: 'from-image' });
+    try {
+      if (!$('#editor').open || !editPhotos.includes(photo) || cropper.open) return;
+      cropCanvas.width = bitmap.width;
+      cropCanvas.height = bitmap.height;
+      cropCanvas.getContext('2d').drawImage(bitmap, 0, 0);
+    } finally {
+      bitmap.close();
+    }
+    cropArea.style.setProperty('--photo-ratio', cropCanvas.width / cropCanvas.height);
+    crop = { photo };
+    cropDrag = null;
+    drawCropBox(fullCrop);
+    $('#cropDone').disabled = false;
+    cropper.showModal();
+  } catch {
+    alert('Could not open that photo for cropping.');
+  }
+}
+
+// Coordinates are fractions of the photo, so the selection survives rotation of the phone.
+function adjustCrop(box, handle, dx, dy) {
+  const min = 0.05;
+  let { x, y, w, h } = box;
+  if (handle === 'move') {
+    x = clamp(x + dx, 0, 1 - w);
+    y = clamp(y + dy, 0, 1 - h);
+  } else {
+    if (handle.includes('l')) {
+      const left = clamp(x + dx, 0, x + w - min);
+      w += x - left;
+      x = left;
+    }
+    if (handle.includes('r')) w = clamp(w + dx, min, 1 - x);
+    if (handle.includes('t')) {
+      const top = clamp(y + dy, 0, y + h - min);
+      h += y - top;
+      y = top;
+    }
+    if (handle.includes('b')) h = clamp(h + dy, min, 1 - y);
+  }
+  drawCropBox({ x, y, w, h });
+}
+
+cropArea.onpointerdown = e => {
+  const handle = e.target.dataset.handle ?? (e.target.id === 'cropBox' ? 'move' : null);
+  if (!handle || e.button !== 0 || cropDrag || $('#cropDone').disabled) return;
+  e.preventDefault();
+  cropDrag = { id: e.pointerId, handle, x: e.clientX, y: e.clientY,
+    rect: cropCanvas.getBoundingClientRect(), box: crop.box };
+  cropArea.setPointerCapture(e.pointerId);
+};
+cropArea.onpointermove = e => {
+  if (cropDrag?.id !== e.pointerId || $('#cropDone').disabled) return;
+  const { handle, x, y, rect, box } = cropDrag;
+  adjustCrop(box, handle, (e.clientX - x) / rect.width, (e.clientY - y) / rect.height);
+};
+cropArea.onlostpointercapture = e => { if (cropDrag?.id === e.pointerId) cropDrag = null; };
+
+$('#cropBox').onkeydown = e => {
+  const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const direction = directions[e.key];
+  if (!Array.isArray(direction) || $('#cropDone').disabled) return;
+  e.preventDefault();
+  const step = e.shiftKey ? 0.05 : 0.01;
+  adjustCrop(crop.box, e.target.dataset.handle ?? 'move', direction[0] * step, direction[1] * step);
+};
+
+$('#cropReset').onclick = () => { if (!$('#cropDone').disabled) drawCropBox(fullCrop); };
+$('#cropCancel').onclick = () => cropper.close();
+cropper.onclose = () => {
+  if (cropper.open) return;
+  crop = cropDrag = null;
+  cropCanvas.width = cropCanvas.height = 1;
+};
+
+$('#cropDone').onclick = async () => {
+  const selection = crop;
+  const { photo, box: { x, y, w, h } } = selection;
+  if (x === 0 && y === 0 && w === 1 && h === 1) {
+    cropper.close();
+    return;
+  }
+  const button = $('#cropDone');
+  button.disabled = true;
+  try {
+    const { width, height } = cropCanvas;
+    const left = Math.min(width - 1, Math.round(x * width));
+    const top = Math.min(height - 1, Math.round(y * height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round((x + w) * width) - left);
+    canvas.height = Math.max(1, Math.round((y + h) * height) - top);
+    canvas.getContext('2d').drawImage(cropCanvas, left, top, canvas.width, canvas.height,
+      0, 0, canvas.width, canvas.height);
+    const full = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.75));
+    if (!cropper.open || crop !== selection) return;
+    if (!full) throw new Error('Could not encode photo');
+    const url = URL.createObjectURL(full);
+    URL.revokeObjectURL(photo.url);
+    Object.assign(photo, { full, url });
+    photosChanged = true;
+    cropper.close();
+    renderStrip();
+    const index = editPhotos.indexOf(photo);
+    $(`#photoStrip .thumb:nth-child(${index + 1}) .crop`)?.focus();
+  } catch {
+    if (cropper.open && crop === selection) alert('Could not crop that photo. Try again.');
+  } finally {
+    if (crop === selection) button.disabled = false;
+  }
+};
 
 function deleteMessage(ids) {
   const list = ids.map(id => byId.get(id)).filter(Boolean);
@@ -1039,7 +1171,9 @@ if ('serviceWorker' in navigator) {
     if (hadWorker) toast('A new version is ready', 'Reload', () => location.reload(), 0);
   });
   navigator.serviceWorker.register('sw.js').then(reg => {
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); });
-  });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) reg.update().catch(err => console.warn('App update check failed:', err));
+    });
+  }).catch(err => console.warn('Could not register the service worker:', err));
 }
 navigator.storage?.persist?.();

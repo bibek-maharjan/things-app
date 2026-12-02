@@ -179,6 +179,23 @@ body.selecting #lowBtn { display: none; }
   position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0;
   border-radius: 50%; background: #000b; border: none; font-size: 14px;
 }
+.thumb .crop { inset: auto auto 4px 4px; width: 44px; height: 44px; font-size: 18px; }
+
+#cropper[open] { display: flex; flex-direction: column; gap: 10px; }
+#cropArea {
+  position: relative; align-self: center; overflow: hidden; touch-action: none; user-select: none;
+  width: min(100%, calc(54dvh * var(--photo-ratio)));
+}
+#cropCanvas { display: block; width: 100%; height: auto; }
+#cropBox { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px #000a; cursor: move; }
+#cropBox span { position: absolute; width: 28px; height: 28px; border: 0 solid #fff; }
+#cropBox [data-handle=tl] { left: -2px; top: -2px; border-width: 4px 0 0 4px; cursor: nwse-resize; }
+#cropBox [data-handle=tr] { right: -2px; top: -2px; border-width: 4px 4px 0 0; cursor: nesw-resize; }
+#cropBox [data-handle=bl] { left: -2px; bottom: -2px; border-width: 0 0 4px 4px; cursor: nesw-resize; }
+#cropBox [data-handle=br] { right: -2px; bottom: -2px; border-width: 0 4px 4px 0; cursor: nwse-resize; }
+#cropBox:focus-visible, #cropBox span:focus-visible { outline: 2px solid #7ee2d4; outline-offset: -3px; }
+#cropHint { color: #aaa; }
+#cropper .row button { min-height: 44px; }
 
 /* Place picker */
 #pickCrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 14px; }

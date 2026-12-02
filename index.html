@@ -102,6 +102,25 @@
     </form>
   </dialog>
 
+  <dialog id="cropper" aria-labelledby="cropTitle" aria-describedby="cropHint">
+    <div id="cropTitle" class="label">Crop photo</div>
+    <div id="cropArea">
+      <canvas id="cropCanvas" aria-hidden="true"></canvas>
+      <div id="cropBox" role="group" aria-label="Crop selection" tabindex="0">
+        <span data-handle="tl" role="group" aria-label="Top left corner" tabindex="0"></span>
+        <span data-handle="tr" role="group" aria-label="Top right corner" tabindex="0"></span>
+        <span data-handle="bl" role="group" aria-label="Bottom left corner" tabindex="0"></span>
+        <span data-handle="br" role="group" aria-label="Bottom right corner" tabindex="0"></span>
+      </div>
+    </div>
+    <div id="cropHint" class="hint">Drag the corners to crop, or drag inside to move. You can also use the arrow keys.</div>
+    <div class="row">
+      <button type="button" id="cropReset">Reset</button>
+      <button type="button" id="cropCancel" autofocus>Cancel</button>
+      <button type="button" id="cropDone" class="primary">Done</button>
+    </div>
+  </dialog>
+
   <dialog id="picker">
     <div id="pickTitle" class="label"></div>
     <input id="pickSearch" type="search" placeholder="🔍 Find a place…" autocomplete="off" enterkeyhint="done">
